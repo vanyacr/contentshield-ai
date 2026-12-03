@@ -1,0 +1,3 @@
+-r requirements-common.txt
+pika==1.3.2
+opencv-python-headless==4.12.0.88

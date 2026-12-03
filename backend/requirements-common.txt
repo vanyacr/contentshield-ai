@@ -1,0 +1,5 @@
+redis==6.4.0
+minio==7.2.18
+urllib3==2.8.0
+Pillow==13.0.0
+numpy==2.2.6

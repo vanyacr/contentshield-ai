@@ -1,0 +1,102 @@
+name: contentshield
+x-backend: &backend
+  REDIS_URL: redis://redis:6379/0
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+  S3_ENDPOINT: storage:8333
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
+x-dependencies: &dependencies
+  redis:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  storage:
+    condition: service_healthy
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/api/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+  api:
+    build:
+      context: ./backend
+      target: api
+    environment:
+      <<: *backend
+      MODEL_DIR: /opt/toxicity-model
+    depends_on: *dependencies
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    environment: *backend
+    depends_on: *dependencies
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "from app.settings import Settings; from app.state import HEARTBEAT, Records; raise SystemExit(not Records(Settings()).redis.exists(HEARTBEAT))"]
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+  redis:
+    image: redis:7.4.12-alpine
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    restart: unless-stopped
+  rabbitmq:
+    image: rabbitmq:4.4.1-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    hostname: rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+  storage:
+    image: chrislusf/seaweedfs:4.56
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
+      S3_BUCKET: contentshield-media
+    volumes:
+      - object-data:/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9333/cluster/status"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
+volumes:
+  redis-data:
+  rabbit-data:
+  object-data:
