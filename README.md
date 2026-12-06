@@ -2,7 +2,7 @@
 
 A local-first moderation workspace with a responsive React dashboard, a FastAPI backend, and an asynchronous RabbitMQ worker. Blur detected faces in images or screen English text against six toxicity categories with an INT8 ONNX model.
 
-[Get started](#run-from-a-clean-checkout) · [Architecture](#architecture) · [Deploy](docs/DEPLOYMENT.md) · [API reference](docs/API.md) · [Release review](docs/RELEASE-REVIEW.md)
+[Live demo](https://contentshield-ai.vercel.app) · [Get started](#run-from-a-clean-checkout) · [Architecture](#architecture) · [Deploy](docs/DEPLOYMENT.md) · [API reference](docs/API.md) · [Release review](docs/RELEASE-REVIEW.md)
 
 ## Features
 
@@ -14,7 +14,7 @@ A local-first moderation workspace with a responsive React dashboard, a FastAPI 
 
 ## Demo screenshots
 
-These captures show the browser-only demo with predefined sample results.
+The [public Vercel demo](https://contentshield-ai.vercel.app) uses predefined examples and simulated processing. Run Docker Compose to moderate your own images and text.
 
 ![ContentShield AI landing page with interactive sample](docs/screenshots/v2-landing.jpg)
 
