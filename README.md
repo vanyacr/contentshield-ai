@@ -70,7 +70,7 @@ flowchart LR
     Worker -->|Persistent publish with confirms| MQ["RabbitMQ durable queue"]
     MQ -->|Delivery with manual acknowledgment| Worker
     Worker -->|Read original and write PNG| S3
-    Worker -->|Remove expired cloud records and media| S3
+    Worker -->|Remove expired cloud media| S3
     Worker -->|Frontal detection and blur| CV["OpenCV"]
 ```
 
@@ -128,7 +128,7 @@ python fetch_model.py models
 python -m pytest -q
 ```
 
-The reviewed local run completed **24 of 24 uploads** with six concurrent clients at **1.42 jobs/s**, with **6.11 s p95 server job latency**. The [release review](docs/RELEASE-REVIEW.md) records the environment, workload, and recovery results. Use a separate idle Compose project for `queue_checks.py`, which stops and restarts that project's worker. The frontend supports an independent `npm ci` and `npm run build` from `frontend/`.
+The local v2 regression run completed **12 of 12 uploads** with four concurrent clients at **1.85 jobs/s**, with **2.93 s p95 server job latency** and **3.16 s p95 client-observed latency**. This was a single-worker Compose test using repeated 791,555-byte fixtures. The [release review](docs/RELEASE-REVIEW.md) records the earlier release benchmark and recovery methodology. Use a separate idle Compose project for `queue_checks.py`, which stops and restarts that project's worker. The frontend supports an independent `npm ci` and `npm run build` from `frontend/`.
 
 ## Known limitations
 
