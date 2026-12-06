@@ -107,7 +107,7 @@ def run() -> None:
                             records.purge_expired(images.remove_job)
                         except (HTTPError, MinioException, S3Error, OSError):
                             LOGGER.warning("Retention cleanup will retry after storage becomes available")
-                        next_cleanup = monotonic() + 30
+                        next_cleanup = monotonic() + 15
                     publish_due(publisher, settings.queue, records)
                     records.redis.set(HEARTBEAT, "ok", ex=45)
         except (pika.exceptions.AMQPError, RedisError, HTTPError, MinioException, S3Error, OSError):

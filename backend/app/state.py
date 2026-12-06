@@ -76,7 +76,7 @@ class Records:
         return {name: int(values.get(name, 0)) for name in STAT_NAMES}
 
     def purge_expired(self, remove_image) -> None:
-        for record_id in self.redis.zrangebyscore(EXPIRY, "-inf", time(), start=0, num=10):
+        for record_id in self.redis.zrangebyscore(EXPIRY, "-inf", time(), start=0, num=16):
             key = record_key(record_id)
             with self.redis.pipeline() as tx:
                 try:

@@ -64,6 +64,6 @@ Keep the original demo URL in sample mode. Share a cloud-mode frontend only with
 ### Before opening live access
 
 - Use provider ingress request limits and budgets alongside the application's per-owner and global write limits, inference slots, body caps, and single worker. Budget for outbound traffic and quota exhaustion.
-- Configure object lifecycle expiry as a backstop for interrupted writes and prolonged worker outages. Stay at or above the application's retention window and account for the storage provider's expiry granularity. The worker deletes expired metadata, index entries and original/processed media. API reads deny expired records even while cleanup is delayed. Configure backing-service backup retention separately.
+- Configure object lifecycle expiry as a backstop for interrupted writes and prolonged worker outages. Stay at or above the application's retention window and account for the storage provider's expiry granularity. The worker removes up to 16 expired records and their media every 15 seconds while idle, with capacity above the 32 submissions per minute write cap. API reads deny expired records even while cleanup is delayed. Configure backing-service backup retention separately.
 - Verify for two distinct invitation keys that records, stats and images stay isolated. Exercise expiry, sample-vs-live configuration and CORS against the real hosted services before putting the cloud URL in a public README.
 - Keep the public demo active independently of the cloud workspace. Give guests access to the sample demo by default.

@@ -6,7 +6,7 @@ The local origin is `http://127.0.0.1:8080`. FastAPI exposes Swagger UI at `/api
 
 The cloud launcher requires `Authorization: Bearer <invitation-key>` on API requests except public liveness. The hosted workspace hides documentation endpoints and gates readiness. CORS allows exact configured HTTPS frontend origins. Jobs, history, statistics, and media are scoped to the invitation's owner. Expired or other owners' records return 404, and app responses to authorized requests use `Cache-Control: private, no-store`.
 
-The cloud API returns 401 for missing or invalid invites and 429 when rate limits are exceeded. Each invitation owner can make 180 authenticated requests and eight submissions per fixed minute, with a shared maximum of 32 submissions. If the rate store is unavailable or both text inference slots are busy, the API returns 503. See the [deployment guide](DEPLOYMENT.md) for retention, TLS, and provider settings.
+The cloud API returns 401 for missing or invalid invites and 429 when a rate limit is reached or both text inference slots are busy. Each invitation owner can make 180 authenticated requests and eight submissions per fixed minute, with a shared maximum of 32 submissions. A rate-store or inference failure returns 503. See the [deployment guide](DEPLOYMENT.md) for retention, TLS, and provider settings.
 
 | Method | Path | Result |
 | --- | --- | --- |
