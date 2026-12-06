@@ -16,7 +16,7 @@ export default function Landing({ themeControl }) {
       <a href="#" className="brand"><span className="brand-icon"><ShieldCheck size={22} /></span><span>ContentShield <b>AI</b></span></a>
       <nav aria-label="Landing navigation">
         {themeControl}
-        <a href={repo} className="button secondary"><Code2 size={17} /> GitHub</a>
+        <a href={repo} aria-label="GitHub" className="button secondary"><Code2 size={17} /><span className="github-label">GitHub</span></a>
       </nav>
     </header>
     <main className="bounded">

@@ -20,6 +20,8 @@ body { margin: 0; background: var(--canvas); }
 th, .row-icon { background: var(--soft); }
 th, td, .table-empty, .pagination { border-color: var(--line); }
 .row-icon { color: var(--accent); }
+.metric-head { color: var(--muted); }
+:focus-visible { outline-color: var(--accent); }
 .topbar-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .topbar-group > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .health > span:not([aria-hidden]) { width: auto; height: auto; background: transparent; }
@@ -46,6 +48,7 @@ th, td, .table-empty, .pagination { border-color: var(--line); }
 .service-strip dt { text-transform: capitalize; }
 .service-strip dd { color: var(--muted); }
 .service-strip dd[data-up="false"] { color: #ae4359; }
+:root[data-theme="dark"] .service-strip dd[data-up="false"] { color: #f79eb0; }
 .demo-notice { color: var(--muted); }
 .demo-notice strong { color: var(--accent-dark); }
 .activity-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 115px; gap: 5px; padding: 10px 14px 13px; }
@@ -129,6 +132,10 @@ button, a { transition: background-color .15s, color .15s, border-color .15s; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@media (max-width: 360px) {
+  .landing-nav .github-label { display: none; }
 }
 .history-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-block: 6px; }
 .history-thumbnail { width: 72px; height: 54px; object-fit: cover; border-radius: 5px; }
