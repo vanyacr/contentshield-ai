@@ -2,7 +2,8 @@
 
 import json
 import logging
-from time import sleep
+import ssl
+from time import monotonic, sleep
 from uuid import UUID
 
 import pika
@@ -19,6 +20,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 def connect(settings: Settings):
+    if settings.rabbit_url:
+        params = pika.URLParameters(settings.rabbit_url)
+        if settings.rabbit_url.startswith("amqps://"):
+            params.ssl_options = pika.SSLOptions(ssl.create_default_context(), params.host)
+        params.heartbeat = 60
+        params.socket_timeout = 4
+        params.blocked_connection_timeout = 8
+        return pika.BlockingConnection(params)
     return pika.BlockingConnection(pika.ConnectionParameters(
         host=settings.rabbit_host,
         port=settings.rabbit_port,
@@ -53,7 +62,7 @@ def handle(body: bytes, records: Records, images: Images, blur: FaceBlur, redeli
         return
 
     record = records.get(record_id)
-    if not record or record["kind"] != "image":
+    if not record or record["kind"] != "image" or not records.visible(record, record.get("owner")):
         return
     if redelivered and record["status"] == "processing" and record["attempts"] == attempt:
         LOGGER.warning("Processing interrupted for job %s, attempt %s", record_id, attempt)
@@ -88,10 +97,17 @@ def run() -> None:
                 consumer.basic_qos(prefetch_count=1)
                 publisher = connection.channel()
                 publisher.confirm_delivery()
+                next_cleanup = monotonic()
                 for delivery, _, body in consumer.consume(settings.queue, inactivity_timeout=1):
                     if delivery is not None:
                         handle(body, records, images, blur, delivery.redelivered)
                         consumer.basic_ack(delivery.delivery_tag)
+                    if settings.cloud_mode and monotonic() >= next_cleanup:
+                        try:
+                            records.purge_expired(images.remove_job)
+                        except (HTTPError, MinioException, S3Error, OSError):
+                            LOGGER.warning("Retention cleanup will retry after storage becomes available")
+                        next_cleanup = monotonic() + 30
                     publish_due(publisher, settings.queue, records)
                     records.redis.set(HEARTBEAT, "ok", ex=45)
         except (pika.exceptions.AMQPError, RedisError, HTTPError, MinioException, S3Error, OSError):

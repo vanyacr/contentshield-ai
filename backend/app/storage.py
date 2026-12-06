@@ -17,6 +17,7 @@ class Images:
             access_key=settings.object_access_key or None,
             secret_key=settings.object_secret_key or None,
             secure=settings.object_secure,
+            region=settings.object_region or None,
             http_client=urllib3.PoolManager(
                 timeout=urllib3.Timeout(connect=2, read=8), retries=False
             ),
@@ -35,6 +36,10 @@ class Images:
 
     def open(self, key: str):
         return self.client.get_object(self.bucket, key)
+
+    def remove_job(self, record_id: str) -> None:
+        for variant in ("original", "processed.png"):
+            self.client.remove_object(self.bucket, f"{record_id}/{variant}")
 
     def read(self, key: str) -> bytes:
         response = self.open(key)

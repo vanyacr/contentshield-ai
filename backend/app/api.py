@@ -2,12 +2,14 @@
 
 import logging
 from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 from minio.error import MinioException, S3Error
 from pydantic import BaseModel, StringConstraints
 from redis.exceptions import RedisError
@@ -16,6 +18,7 @@ from starlette.datastructures import Headers
 from urllib3.exceptions import HTTPError
 
 from .images import IMAGE_TYPES, InvalidImage, decode_image
+from .access import InviteAccess, access_config
 from .settings import MAX_REQUEST_BYTES, MAX_TEXT, MAX_UPLOAD_BYTES, Settings
 from .state import HEARTBEAT, Records, utc_now
 from .storage import Images
@@ -66,8 +69,9 @@ class Statistics(BaseModel):
 
 
 class BodyLimit:
-    def __init__(self, app):
+    def __init__(self, app, origins=()):
         self.app = app
+        self.origins = origins
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -76,7 +80,8 @@ class BodyLimit:
         headers = Headers(scope=scope)
         origin = headers.get("origin")
         expected_origin = f"{scope['scheme']}://{headers.get('host', '')}"
-        if origin is not None and origin.lower() != expected_origin.lower():
+        allowed = origin in self.origins if self.origins else origin is None or origin.lower() == expected_origin.lower()
+        if origin is not None and not allowed:
             response = JSONResponse({"detail": "Cross-origin submissions are disabled."}, status_code=403)
             await response(scope, receive, send)
             return
@@ -113,6 +118,8 @@ class BodyLimit:
 
 def create_app(settings=None, records=None, images=None, classifier=None) -> FastAPI:
     settings = settings or Settings()
+    credentials, origins = access_config(settings)
+    inference_slots = BoundedSemaphore(2) if credentials else None
     records = records if records is not None else Records(settings)
     images = images if images is not None else Images(settings)
 
@@ -126,9 +133,14 @@ def create_app(settings=None, records=None, images=None, classifier=None) -> Fas
 
     app = FastAPI(
         title="ContentShield AI", version="1.0.0", lifespan=lifespan,
-        docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json",
+        docs_url=None if credentials else "/api/docs", redoc_url=None,
+        openapi_url=None if credentials else "/api/openapi.json",
     )
-    app.add_middleware(BodyLimit)
+    app.add_middleware(BodyLimit, origins=origins)
+    if credentials:
+        app.add_middleware(InviteAccess, redis=records.redis, credentials=credentials)
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type"], max_age=600)
 
     async def service_error(_request: Request, exception: Exception) -> JSONResponse:
         LOGGER.error("Backing service request failed: %s", type(exception).__name__)
@@ -145,10 +157,10 @@ def create_app(settings=None, records=None, images=None, classifier=None) -> Fas
         ]
         return JSONResponse({"detail": details}, status_code=422)
 
-    def image_record(job_id: UUID) -> dict:
+    def visible_record(request: Request, job_id: UUID, kind: str) -> dict:
         record = records.get(str(job_id))
-        if not record or record["kind"] != "image":
-            raise HTTPException(404, "Image job not found.")
+        if not record or record["kind"] != kind or not records.visible(record, getattr(request.state, "owner", None)):
+            raise HTTPException(404, "Moderation record not found.")
         return record
 
     @app.get("/api/health/live", tags=["Health"])
@@ -174,7 +186,7 @@ def create_app(settings=None, records=None, images=None, classifier=None) -> Fas
         )
 
     @app.post("/api/images", status_code=202, response_model=ImageJob, tags=["Images"])
-    def submit_image(file: Annotated[UploadFile, File(description="A still JPEG, PNG, or WebP.")]):
+    def submit_image(request: Request, file: Annotated[UploadFile, File(description="A still JPEG, PNG, or WebP.")]):
         if file.content_type not in IMAGE_TYPES.values():
             raise HTTPException(415, "Upload a JPEG, PNG or WebP image.")
         data = file.file.read(MAX_UPLOAD_BYTES + 1)
@@ -192,16 +204,16 @@ def create_app(settings=None, records=None, images=None, classifier=None) -> Fas
         }
         images.put(f"{job_id}/original", data, content_type)
         # The original must exist before making the job visible to the worker.
-        records.create(record)
+        records.create(record, getattr(request.state, "owner", None))
         return record
 
     @app.get("/api/images/{job_id}", response_model=ImageJob, tags=["Images"])
-    def status(job_id: UUID):
-        return image_record(job_id)
+    def status(request: Request, job_id: UUID):
+        return visible_record(request, job_id, "image")
 
     @app.get("/api/images/{job_id}/media/{variant}", tags=["Images"])
-    def media(job_id: UUID, variant: Literal["original", "processed"], download: bool = False):
-        record = image_record(job_id)
+    def media(request: Request, job_id: UUID, variant: Literal["original", "processed"], download: bool = False):
+        record = visible_record(request, job_id, "image")
         if variant == "processed" and record["status"] != "completed":
             raise HTTPException(409, "The processed image is unavailable.")
         if download and variant != "processed":
@@ -225,34 +237,36 @@ def create_app(settings=None, records=None, images=None, classifier=None) -> Fas
         )
 
     @app.post("/api/text", response_model=TextResult, tags=["Text"])
-    def submit_text(body: TextInput):
+    def submit_text(request: Request, body: TextInput):
+        if inference_slots is not None and not inference_slots.acquire(blocking=False):
+            raise HTTPException(429, "Inference is busy. Try again shortly.", headers={"Retry-After": "3"})
         try:
             prediction = app.state.classifier(body.text)
         except Exception as exc:
             LOGGER.error("Toxicity inference failed: %s", type(exc).__name__)
             raise HTTPException(503, "The text model could not score this request.") from exc
+        finally:
+            if inference_slots is not None:
+                inference_slots.release()
         record = {
             "id": str(uuid4()), "kind": "text", "name": "Text analysis",
             "created_at": utc_now(), **prediction,
         }
-        records.create(record)
+        records.create(record, getattr(request.state, "owner", None))
         return record
 
     @app.get("/api/text/{result_id}", response_model=TextResult, tags=["Text"])
-    def text_result(result_id: UUID):
-        record = records.get(str(result_id))
-        if not record or record["kind"] != "text":
-            raise HTTPException(404, "Text analysis not found.")
-        return record
+    def text_result(request: Request, result_id: UUID):
+        return visible_record(request, result_id, "text")
 
     @app.get("/api/history", response_model=list[ImageJob | TextResult], tags=["Workspace"])
-    def history(limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    def history(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 20,
                 offset: Annotated[int, Query(ge=0)] = 0):
-        return records.history(limit, offset)
+        return records.history(limit, offset, getattr(request.state, "owner", None))
 
     @app.get("/api/stats", response_model=Statistics, tags=["Workspace"])
-    def stats():
-        return records.statistics()
+    def stats(request: Request):
+        return records.statistics(getattr(request.state, "owner", None))
 
     return app
 
