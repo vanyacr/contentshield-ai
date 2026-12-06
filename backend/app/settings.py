@@ -24,6 +24,12 @@ class Settings:
     object_access_key: str = field(default_factory=lambda: os.getenv("S3_ACCESS_KEY", ""))
     object_secret_key: str = field(default_factory=lambda: os.getenv("S3_SECRET_KEY", ""))
     object_secure: bool = field(default_factory=lambda: os.getenv("S3_SECURE", "false").lower() == "true")
-    bucket: str = "contentshield-media"
+    object_region: str = field(default_factory=lambda: os.getenv("S3_REGION", ""))
+    bucket: str = field(default_factory=lambda: os.getenv("S3_BUCKET", "contentshield-media"))
     queue: str = "contentshield.images.v1"
     model_dir: Path = field(default_factory=lambda: Path(os.getenv("MODEL_DIR", "models")))
+    cloud_mode: bool = field(default_factory=lambda: os.getenv("CS_CLOUD_MODE") == "1")
+    invite_hashes: str = field(default_factory=lambda: os.getenv("CS_INVITE_HASHES", ""))
+    web_origins: str = field(default_factory=lambda: os.getenv("CS_WEB_ORIGINS", ""))
+    retention_seconds: int = field(default_factory=lambda: int(os.getenv("CS_RETENTION_SECONDS", "86400")))
+    rabbit_url: str = field(default_factory=lambda: os.getenv("RABBITMQ_URL", ""))

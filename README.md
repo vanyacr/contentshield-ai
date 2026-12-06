@@ -1,25 +1,28 @@
 # ContentShield AI
 
-A local-first moderation workspace built with React, FastAPI, RabbitMQ, Redis, and S3-compatible storage. Submit an image for asynchronous face blurring, or score English text against six toxicity labels using an INT8 ONNX model.
+A local-first moderation workspace with a responsive React dashboard, a FastAPI backend, and an asynchronous RabbitMQ worker. Blur detected faces in images or screen English text against six toxicity categories with an INT8 ONNX model.
 
-[Get started](#run-from-a-clean-checkout) · [Architecture](#architecture) · [API reference](docs/API.md) · [Release review](docs/RELEASE-REVIEW.md)
+[Live demo](https://contentshield-ai.vercel.app) · [Get started](#run-from-a-clean-checkout) · [Architecture](#architecture) · [Deploy](docs/DEPLOYMENT.md) · [API reference](docs/API.md) · [Release review](docs/RELEASE-REVIEW.md)
 
 ## Features
 
-- Upload a still JPEG, PNG, or WebP, track the job, compare the original and blurred output, and download the processed PNG.
+- Preview a JPEG, PNG, or WebP before uploading. Follow the worker's status, inspect the detected face count, compare the original and blurred output with a keyboard-accessible slider, and download the processed PNG.
 - See model scores for toxicity, severe toxicity, obscenity, threats, insults, and identity hate.
-- Reopen image and text results from Job history. Overview shows completed, processing, queued, and failed image jobs.
-- Run the same six services on a stock Docker Engine with Compose V2.
+- Search and filter each page of Job history, preview results, and reopen the full detail. Overview shows recent activity, pipeline counts, and service readiness.
+- Use the landing page and dashboard in light or dark mode on desktop and mobile. The browser-only demo replays labeled samples and runs without infrastructure.
+- Run all six services locally with Docker Compose V2, or build an invite-only cloud workspace with isolated job history and expiring private media.
 
 ## Demo screenshots
 
-These captures show the moderation workflows in the initial demo.
+The [public Vercel demo](https://contentshield-ai.vercel.app) uses predefined examples and simulated processing. Run Docker Compose to moderate your own images and text.
 
-![Earlier dashboard overview with moderation statistics](docs/screenshots/overview.jpg)
+![ContentShield AI landing page with interactive sample](docs/screenshots/v2-landing.jpg)
 
-**Image comparison with the NASA astronaut test fixture**
+![Dashboard overview with sample moderation statistics](docs/screenshots/v2-overview.jpg)
 
-![The original and face-blurred photo side by side with the PNG download control](docs/screenshots/comparison.jpg)
+![Image comparison with the original and blurred NASA photo](docs/screenshots/v2-image.jpg)
+
+[Mobile overview screenshot](docs/screenshots/v2-mobile.jpg)
 
 ## Run from a clean checkout
 
@@ -56,15 +59,18 @@ Run `docker compose logs --tail 100 api worker` for diagnostic messages. Stop th
 
 ```mermaid
 flowchart LR
-    UI["React dashboard"] -->|Same-origin HTTP| Proxy["Nginx"]
-    Proxy --> API["FastAPI"]
-    API -->|Original write and media reads| S3["SeaweedFS private S3 bucket"]
+    Local["React via local Nginx"] -->|Loopback| API["FastAPI"]
+    Demo["Vercel portfolio demo"] --> Samples["Browser-only samples"]
+    Cloud["Optional cloud-mode frontend"] -->|HTTPS and invite key| Gate["CORS, access checks and rate limits"]
+    Gate --> API
+    API -->|Original write and authorized media reads| S3["Private S3-compatible bucket"]
     API -->|Job, counters, and dispatch intent| Redis["Redis with AOF"]
     API -->|Text inference| NLP["Toxic-BERT INT8 via ONNX Runtime"]
     Worker["Python worker"] -->|Read outbox and persist state| Redis
     Worker -->|Persistent publish with confirms| MQ["RabbitMQ durable queue"]
     MQ -->|Delivery with manual acknowledgment| Worker
     Worker -->|Read original and write PNG| S3
+    Worker -->|Remove expired cloud media| S3
     Worker -->|Frontal detection and blur| CV["OpenCV"]
 ```
 
@@ -78,6 +84,11 @@ flowchart LR
 | Bound worker retries | Failed attempts become eligible for redispatch after two and four seconds. The third failure is terminal. Redelivery after an interrupted claim consumes that attempt. |
 | Keep binaries in private S3 storage | The API proxies media reads. Original and generated PNG use separate, deterministic keys. |
 | Run text inference locally | The build verifies the SHA-256 digests of a pinned model revision. Independent sigmoid scores allow labels to overlap. Any score at or above 0.50 flags the input. Only the scores and metadata are saved. |
+| Separate the public demo from real moderation | The demo ships fixed samples. The hosted workspace requires an invite key, scopes records and counters by owner, limits requests, and expires records and media. |
+
+## Deployment
+
+The [deployment guide](docs/DEPLOYMENT.md) covers Vercel demo builds and the optional invite-only API and worker on Render or Railway, including model capacity, managed dependencies, retention, and hosting costs. Keep local Compose bound to loopback.
 
 ## API endpoints
 
@@ -117,11 +128,12 @@ python fetch_model.py models
 python -m pytest -q
 ```
 
-The reviewed local run completed **24 of 24 uploads** with six concurrent clients at **1.42 jobs/s**, with **6.11 s p95 server job latency**. The [release review](docs/RELEASE-REVIEW.md) records the environment, workload, and recovery results. Use a separate idle Compose project for `queue_checks.py`, which stops and restarts that project's worker. The frontend supports an independent `npm ci` and `npm run build` from `frontend/`.
+The local v2 regression run completed **12 of 12 uploads** with four concurrent clients at **1.85 jobs/s**, with **2.93 s p95 server job latency** and **3.16 s p95 client-observed latency**. This was a single-worker Compose test using repeated 791,555-byte fixtures. The [release review](docs/RELEASE-REVIEW.md) records the earlier release benchmark and recovery methodology. Use a separate idle Compose project for `queue_checks.py`, which stops and restarts that project's worker. The frontend supports an independent `npm ci` and `npm run build` from `frontend/`.
 
 ## Known limitations
 
-- **Local demo.** Only Nginx publishes a port, bound to IPv4 loopback. The app rejects unexpected hostnames and cross-origin submissions. Anyone with access to the same local origin can read the workspace. A shared deployment requires authentication, per-tenant authorization, TLS, rate limits, and operational monitoring.
+- **Local workspace.** Only Nginx publishes a port, bound to IPv4 loopback. Anyone with access to the same local origin can read the workspace. Use the cloud launcher for a shared deployment.
+- **Public demo and cloud.** The browser demo accepts the included image and text examples. Cloud mode requires managed services, invite keys, and staging validation. History filters apply to the current page, and the activity chart counts up to the most recent 100 records.
 - **Face blurring.** The frontal cascade can miss small, occluded, or non-frontal faces. Review the output before relying on it for anonymity. A completed image with zero detections is valid.
 - **Text screening.** The model is English-focused, limits inference to 512 model tokens, and may miss context or reflect training-data biases. The threshold is a review rule.
 - **Storage and queue.** Originals and results persist in local volumes without automatic expiry. An object can become unindexed if Redis fails after the S3 write. This deployment uses a single dispatcher/worker, Redis AOF with one-second fsync, and a single broker. Permanent broker-volume loss after a confirmed publish can require reconciliation.
